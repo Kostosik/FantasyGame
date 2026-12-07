@@ -17,10 +17,13 @@ internal sealed class GameInputMap
     public InputAction MagicAddWord { get; } = new("MagicAddWord");
     public InputAction MagicRemoveWord { get; } = new("MagicRemoveWord");
     public InputAction MagicReset { get; } = new("MagicReset");
-    public InputAction MagicEvaluate { get; } = new("MagicEvaluate");
+    public InputAction MagicCast { get; } = new("MagicCast");
+
+    public InputAction Interact { get; } = new("Interact");
 
     public GameInputMap()
     {
+        Bind(Interact, "Keyboard.E");
         Bind(MoveUp, "Keyboard.W", "Keyboard.Up");
         Bind(MoveDown, "Keyboard.S", "Keyboard.Down");
         Bind(MoveLeft, "Keyboard.A", "Keyboard.Left");
@@ -30,7 +33,7 @@ internal sealed class GameInputMap
         Bind(MagicAddWord, "Keyboard.Space");
         Bind(MagicRemoveWord, "Keyboard.Backspace");
         Bind(MagicReset, "Keyboard.R");
-        Bind(MagicEvaluate, "Keyboard.Enter");
+        Bind(MagicCast, "Keyboard.Enter");
     }
 
     private void Bind(InputAction action, params string[] paths)

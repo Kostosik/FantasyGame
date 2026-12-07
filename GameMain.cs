@@ -16,13 +16,12 @@ namespace GameProject;
 internal sealed class GameMain : EngineGame
 {
     private readonly MagicSpellBuilder _magicBuilder = new();
-
-    private readonly MagicCompatibilityEvaluator
-        _compatibilityEvaluator = new();
-
+    private readonly SpellVisualSystem _spellVisualSystem = new();
+    private readonly MagicCompatibilityEvaluator _compatibilityEvaluator = new();
+    private readonly MagicManaPool _manaPool = new();
     private readonly MagicManaCostCalculator
         _manaCostCalculator = new();
-
+    private string? _lastCastMessage;
     private IReadOnlyList<MagicWordDefinition> _magicOptions =
         Array.Empty<MagicWordDefinition>();
 
@@ -36,6 +35,13 @@ internal sealed class GameMain : EngineGame
     private const float ArenaMinY = -27.0f;
     private const float ArenaWidth = 96.0f;
     private const float ArenaHeight = 54.0f;
+
+    private const float ManaSourceX = -35.0f;
+    private const float ManaSourceY = -18.0f;
+
+    private const float ManaSourceVisualRadius = 1.1f;
+    private const float ManaSourceInteractionRadius = 2.0f;
+    private bool _isNearManaSource;
 
     private const float PlayerRadius = 0.5f;
 
@@ -132,7 +138,7 @@ internal sealed class GameMain : EngineGame
 
         var deltaSeconds =
             (float)time.Delta.TotalSeconds;
-
+        _spellVisualSystem.Update(deltaSeconds);
         if (direction.LengthSquared() > Fixed32.Zero)
         {
             // Нормализация исключает ускорение по диагонали.
@@ -174,6 +180,7 @@ internal sealed class GameMain : EngineGame
                 playerPosition.Y.ToFloat()),
             deltaSeconds,
             smoothTime: 0.15f);
+        UpdateManaSourceInteraction(input, playerPosition);
         UpdateMagicDebugInput(input);
     }
 
@@ -216,11 +223,11 @@ internal sealed class GameMain : EngineGame
                 Filled: false,
                 Space: DebugRenderSpace.World));
 
-        // Будущее место восстановления маны.
+        // Место восстановления маны.
         graphics.Submit(
             new DrawDebugCircleCommand(
-                new Vector2(-35.0f, -18.0f),
-                1.1f,
+                new Vector2(ManaSourceX, ManaSourceY),
+                ManaSourceVisualRadius,
                 DebugColor.Blue,
                 Filled: true,
                 Space: DebugRenderSpace.World));
@@ -240,134 +247,6 @@ internal sealed class GameMain : EngineGame
                 Filled: true,
                 Space: DebugRenderSpace.World));
 
-        // Временные визуальные прототипы форм магии.
-        // Располагаются относительно игрока, чтобы оставаться видимыми при движении камеры.
-
-        var previewCenter = new Vector2(
-            playerPosition.X.ToFloat(),
-            playerPosition.Y.ToFloat() + 4.0f);
-
-        // 1. Сфера — круглая область.
-        var sphereCenter = previewCenter + new Vector2(-5.0f, 0.0f);
-
-        graphics.Submit(
-            new DrawDebugCircleCommand(
-                sphereCenter,
-                1.2f,
-                DebugColor.White,
-                Filled: false,
-                Segments: 32,
-                Space: DebugRenderSpace.World));
-
-        // 2. Стена — вытянутая прямоугольная область.
-        graphics.Submit(
-            new DrawDebugRectangleCommand(
-                previewCenter + new Vector2(-2.0f, -0.45f),
-                new Vector2(4.0f, 0.9f),
-                DebugColor.White,
-                Filled: false,
-                Space: DebugRenderSpace.World));
-
-        // 3. Шторм — круглая область с внутренней структурой.
-        var stormCenter = previewCenter + new Vector2(5.0f, 0.0f);
-
-        graphics.Submit(
-            new DrawDebugCircleCommand(
-                stormCenter,
-                1.8f,
-                DebugColor.White,
-                Filled: false,
-                Segments: 32,
-                Space: DebugRenderSpace.World));
-
-        graphics.Submit(
-            new DrawDebugCircleCommand(
-                stormCenter,
-                1.0f,
-                DebugColor.White,
-                Filled: false,
-                Segments: 24,
-                Space: DebugRenderSpace.World));
-
-        // Внутренние линии шторма.
-        graphics.Submit(
-            new DrawDebugLineCommand(
-                stormCenter + new Vector2(-1.2f, -0.8f),
-                stormCenter + new Vector2(1.2f, 0.8f),
-                DebugColor.White,
-                DebugRenderSpace.World));
-
-        graphics.Submit(
-            new DrawDebugLineCommand(
-                stormCenter + new Vector2(-1.2f, 0.8f),
-                stormCenter + new Vector2(1.2f, -0.8f),
-                DebugColor.White,
-                DebugRenderSpace.World));
-
-        // Временное визуальное представление элемента Огня.
-        var fireColor = new DebugColor(220, 75, 20);
-        var fireHighlight = new DebugColor(255, 180, 40);
-
-        // Сфера: огненное содержимое внутри прежнего контура.
-        graphics.Submit(
-            new DrawDebugCircleCommand(
-                sphereCenter,
-                0.8f,
-                fireColor,
-                Filled: true,
-                Segments: 24,
-                Space: DebugRenderSpace.World));
-
-        graphics.Submit(
-            new DrawDebugCircleCommand(
-                sphereCenter,
-                0.3f,
-                fireHighlight,
-                Filled: true,
-                Segments: 16,
-                Space: DebugRenderSpace.World));
-
-        // Стена: огненное заполнение внутри прежней геометрии.
-        graphics.Submit(
-            new DrawDebugRectangleCommand(
-                previewCenter + new Vector2(-1.85f, -0.3f),
-                new Vector2(3.7f, 0.6f),
-                fireColor,
-                Filled: true,
-                Space: DebugRenderSpace.World));
-
-        // Условные языки пламени.
-        for (var i = 0; i < 4; i++)
-        {
-            var x = previewCenter.X - 1.4f + i * 0.9f;
-
-            graphics.Submit(
-                new DrawDebugLineCommand(
-                    new Vector2(x, previewCenter.Y - 0.2f),
-                    new Vector2(x + 0.3f, previewCenter.Y + 0.2f),
-                    fireHighlight,
-                    DebugRenderSpace.World));
-        }
-
-        // Шторм: огненное содержимое внутри структуры шторма.
-        graphics.Submit(
-            new DrawDebugCircleCommand(
-                stormCenter,
-                0.65f,
-                fireColor,
-                Filled: true,
-                Segments: 24,
-                Space: DebugRenderSpace.World));
-
-        graphics.Submit(
-            new DrawDebugCircleCommand(
-                stormCenter,
-                0.25f,
-                fireHighlight,
-                Filled: true,
-                Segments: 16,
-                Space: DebugRenderSpace.World));
-
         // Подсказка управления.
         graphics.Submit(
             new DrawDebugTextCommand(
@@ -376,6 +255,8 @@ internal sealed class GameMain : EngineGame
                 DebugColor.White,
                 Scale: 1.5f,
                 Space: DebugRenderSpace.Screen));
+
+        _spellVisualSystem.Render(graphics);
         RenderMagicDebugPanel(graphics);
     }
 
@@ -438,7 +319,8 @@ internal sealed class GameMain : EngineGame
             MagicCompatibilityStatus.NotEvaluated => "Not evaluated",
             _ => "Not checked"
         };
-
+        if (_lastCastMessage is not null)
+            DrawLine(_lastCastMessage, DebugColor.Yellow);
         DrawLine(
             $"Compatibility: {compatibilityText}",
             _lastCompatibilityResult?.Status ==
@@ -454,10 +336,101 @@ internal sealed class GameMain : EngineGame
             : "-";
 
         DrawLine($"Mana cost: {manaCost}", DebugColor.White);
+        DrawLine(
+            $"Mana: {_manaPool.Current} / {_manaPool.Maximum}",
+            DebugColor.White);
+
+        if (_isNearManaSource)
+        {
+            DrawLine("E: Restore mana", DebugColor.Blue);
+        }
 
         DrawLine("Tab: Select | Space: Add", DebugColor.White);
         DrawLine("Backspace: Undo | R: Reset", DebugColor.White);
-        DrawLine("Enter: Evaluate", DebugColor.White);
+        DrawLine("Enter: Cast spell", DebugColor.White);
+    }
+
+    private void TryCastSpell()
+    {
+        if (!_magicBuilder.IsComplete)
+        {
+            _lastCompatibilityResult =
+                _compatibilityEvaluator.Evaluate(_magicBuilder);
+
+            _lastCastMessage = "Spell is incomplete. No mana spent.";
+            return;
+        }
+
+        var cost = _manaCostCalculator.Calculate(_magicBuilder);
+
+        if (_manaPool.Current < cost)
+        {
+            _lastCastMessage =
+                $"Not enough mana. Required: {cost}, available: {_manaPool.Current}.";
+
+            return;
+        }
+
+        _lastCompatibilityResult =
+            _compatibilityEvaluator.Evaluate(_magicBuilder);
+
+        if (!_manaPool.TrySpend(cost))
+        {
+            _lastCastMessage = "Not enough mana.";
+            return;
+        }
+
+        if (!_lastCompatibilityResult.IsCompatible)
+        {
+            _lastCastMessage =
+                $"Spell failed. Lost {cost} mana. " +
+                _lastCompatibilityResult.Reason;
+
+            return;
+        }
+
+        var playerPosition =
+            Runtime.EcsWorld.GetReadOnly<WorldTransform2D>(
+                _player).Position;
+
+        _spellVisualSystem.Show(
+            _magicBuilder,
+            new Vector2(
+                playerPosition.X.ToFloat(),
+                playerPosition.Y.ToFloat() + 2.0f));
+
+        _lastCastMessage = $"Spell applied. Spent {cost} mana.";
+    }
+
+    private void UpdateManaSourceInteraction(
+    Engine.Input.IInput input,
+    FixedVector2 playerPosition)
+    {
+        var dx = playerPosition.X.ToFloat() - ManaSourceX;
+        var dy = playerPosition.Y.ToFloat() - ManaSourceY;
+
+        var distanceSquared = dx * dx + dy * dy;
+
+        _isNearManaSource =
+            distanceSquared <=
+            ManaSourceInteractionRadius * ManaSourceInteractionRadius;
+
+        if (!input.IsPressed(_input.Interact))
+            return;
+
+        if (!_isNearManaSource)
+        {
+            _lastCastMessage = "Mana source is out of reach.";
+            return;
+        }
+
+        var wasFull = _manaPool.Current == _manaPool.Maximum;
+
+        _manaPool.RestoreToFull();
+
+        _lastCastMessage = wasFull
+            ? "Mana is already full."
+            : "Mana fully restored.";
     }
 
     private void UpdateMagicDebugInput(Engine.Input.IInput input)
@@ -493,10 +466,9 @@ internal sealed class GameMain : EngineGame
                 RefreshMagicOptions();
         }
 
-        if (input.IsPressed(_input.MagicEvaluate))
+        if (input.IsPressed(_input.MagicCast))
         {
-            _lastCompatibilityResult =
-                _compatibilityEvaluator.Evaluate(_magicBuilder);
+            TryCastSpell();
         }
     }
 
