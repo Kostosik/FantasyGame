@@ -1,20 +1,31 @@
 
 using Engine.Camera;
+using Engine.Core.Assets;
 using Engine.Core.Math;
 using Engine.Core.Time;
 using Engine.ECS.Components;
 using Engine.ECS.Entities;
 using Engine.Graphics.Commands;
 using Engine.Graphics.DebugGraphics;
+using Engine.Graphics.Fonts;
+using Engine.Hosting.Desktop;
 using Engine.Input;
 using Engine.Runtime;
+using Engine.UI.Core;
+using Engine.UI.Styling;
 using GameProject.Input;
 using GameProject.Magic;
+using GameProject.UI;
 
 namespace GameProject;
 
 internal sealed class GameMain : EngineGame
 {
+    private readonly DesktopGameHostContext _hostContext;
+
+    private UiSystem? _ui;
+    private MagicHud? _magicHud;
+
     private readonly MagicSpellBuilder _magicBuilder = new();
     private readonly SpellVisualSystem _spellVisualSystem = new();
     private readonly MagicCompatibilityEvaluator _compatibilityEvaluator = new();
@@ -63,12 +74,17 @@ internal sealed class GameMain : EngineGame
 
     private EntityId _player;
 
-    public GameMain(EngineRuntime runtime, GameInputMap input)
-        : base(runtime)
+    public GameMain(
+        DesktopGameHostContext context,
+        GameInputMap input)
+        : base(
+            (context ?? throw new ArgumentNullException(nameof(context)))
+            .Runtime)
     {
         ArgumentNullException.ThrowIfNull(input);
 
-        _camera = runtime.Services.Camera;
+        _hostContext = context;
+        _camera = context.Camera;
         _input = input;
     }
 
@@ -100,6 +116,7 @@ internal sealed class GameMain : EngineGame
         Console.WriteLine(
             "FantasyGame initialized.");
         RefreshMagicOptions();
+        InitializeUi();
     }
 
     protected override void OnUpdate(TimeSnapshot time)
@@ -107,33 +124,35 @@ internal sealed class GameMain : EngineGame
         var input = Runtime.Services.Input;
 
         var direction = FixedVector2.Zero;
-
-        if (input.IsDown(_input.MoveUp))
+        if (_ui?.Focus.FocusedWidget is null)
         {
-            direction += new FixedVector2(
-                Fixed32.Zero,
-                Fixed32.One);
-        }
+            if (input.IsDown(_input.MoveUp))
+            {
+                direction += new FixedVector2(
+                    Fixed32.Zero,
+                    Fixed32.One);
+            }
 
-        if (input.IsDown(_input.MoveDown))
-        {
-            direction += new FixedVector2(
-                Fixed32.Zero,
-                -Fixed32.One);
-        }
+            if (input.IsDown(_input.MoveDown))
+            {
+                direction += new FixedVector2(
+                    Fixed32.Zero,
+                    -Fixed32.One);
+            }
 
-        if (input.IsDown(_input.MoveLeft))
-        {
-            direction += new FixedVector2(
-                -Fixed32.One,
-                Fixed32.Zero);
-        }
+            if (input.IsDown(_input.MoveLeft))
+            {
+                direction += new FixedVector2(
+                    -Fixed32.One,
+                    Fixed32.Zero);
+            }
 
-        if (input.IsDown(_input.MoveRight))
-        {
-            direction += new FixedVector2(
-                Fixed32.One,
-                Fixed32.Zero);
+            if (input.IsDown(_input.MoveRight))
+            {
+                direction += new FixedVector2(
+                    Fixed32.One,
+                    Fixed32.Zero);
+            }
         }
 
         var deltaSeconds =
@@ -182,6 +201,9 @@ internal sealed class GameMain : EngineGame
             smoothTime: 0.15f);
         UpdateManaSourceInteraction(input, playerPosition);
         UpdateMagicDebugInput(input);
+
+        UpdateMagicHud();
+        _ui?.Update(time.Delta.TotalSeconds);
     }
 
     protected override void OnRender(double interpolationAlpha)
@@ -258,10 +280,12 @@ internal sealed class GameMain : EngineGame
 
         _spellVisualSystem.Render(graphics);
         RenderMagicDebugPanel(graphics);
+        _ui?.Render();
     }
 
     protected override void OnShutdown()
     {
+        _hostContext.Resized -= OnHostResized;
         Console.WriteLine(
             "FantasyGame stopped.");
     }
@@ -400,6 +424,8 @@ internal sealed class GameMain : EngineGame
                 playerPosition.Y.ToFloat() + 2.0f));
 
         _lastCastMessage = $"Spell applied. Spent {cost} mana.";
+        _magicBuilder.Reset();
+        RefreshMagicOptions();
     }
 
     private void UpdateManaSourceInteraction(
@@ -433,42 +459,33 @@ internal sealed class GameMain : EngineGame
             : "Mana fully restored.";
     }
 
-    private void UpdateMagicDebugInput(Engine.Input.IInput input)
+    private void UpdateMagicDebugInput(
+    Engine.Input.IInput input)
     {
-        if (input.IsPressed(_input.MagicReset))
+        if (_ui is null)
+            return;
+
+        if (input.IsPressed(_input.MagicNextWord))
         {
-            _magicBuilder.Reset();
-            RefreshMagicOptions();
+            _ui.Focus.MoveNext();
+            return;
+        }
+
+        if (input.IsPressed(_input.MagicAddWord))
+        {
+            _ui.Focus.Activate();
             return;
         }
 
         if (input.IsPressed(_input.MagicRemoveWord))
         {
-            if (_magicBuilder.RemoveLast())
-                RefreshMagicOptions();
+            OnMagicUndoRequested();
+            return;
         }
 
-        if (input.IsPressed(_input.MagicNextWord) &&
-            _magicOptions.Count > 0)
+        if (input.IsPressed(_input.MagicReset))
         {
-            _selectedMagicOptionIndex =
-                (_selectedMagicOptionIndex + 1) %
-                _magicOptions.Count;
-        }
-
-        if (input.IsPressed(_input.MagicAddWord) &&
-            _magicOptions.Count > 0)
-        {
-            var selectedWord =
-                _magicOptions[_selectedMagicOptionIndex];
-
-            if (_magicBuilder.TryAdd(selectedWord.Id))
-                RefreshMagicOptions();
-        }
-
-        if (input.IsPressed(_input.MagicCast))
-        {
-            TryCastSpell();
+            OnMagicResetRequested();
         }
     }
 
@@ -481,5 +498,128 @@ internal sealed class GameMain : EngineGame
 
         _selectedMagicOptionIndex = 0;
         _lastCompatibilityResult = null;
+
+        _magicHud?.SetAvailableWords(_magicOptions);
+
+        UpdateMagicHud();
+
+        if (_ui?.Focus.FocusedWidget is not null &&
+            _magicHud?.FirstAvailableControl is { } nextFocus)
+        {
+            _ui.Focus.SetFocus(nextFocus);
+        }
+    }
+
+    private void InitializeUi()
+    {
+        var pointerInput = _hostContext.PointerInput
+            ?? throw new InvalidOperationException(
+                "FantasyGame requires pointer input for its UI.");
+
+        var fontData = _hostContext.AssetSource.Load(
+            new AssetPath("Fonts/ARIAL.TTF"));
+
+        var defaultFont = _hostContext.Graphics.Fonts.Create(
+            fontData,
+            new FontDescription(24));
+
+        var uiTheme = new UiTheme
+        {
+            DefaultFont = defaultFont
+        };
+
+        _ui = new UiSystem(
+            _hostContext.Graphics,
+            _hostContext.WindowWidth,
+            _hostContext.WindowHeight,
+            pointerInput,
+            _hostContext.TextInput,
+            _hostContext.Cursor,
+            uiTheme);
+
+        _magicHud = new MagicHud();
+
+        _ui.Root.AddChild(_magicHud);
+
+        _hostContext.Resized += OnHostResized;
+
+        _magicHud.WordSelected += OnMagicWordSelected;
+        _magicHud.UndoRequested += OnMagicUndoRequested;
+        _magicHud.ResetRequested += OnMagicResetRequested;
+        _magicHud.CastRequested += OnMagicCastRequested;
+
+        _magicHud.SetAvailableWords(_magicOptions);
+
+        UpdateMagicHud();
+    }
+
+    private void OnMagicWordSelected(MagicWordId wordId)
+    {
+        if (!_magicBuilder.TryAdd(wordId))
+            return;
+
+        _lastCastMessage = null;
+        RefreshMagicOptions();
+    }
+
+    private void OnMagicUndoRequested()
+    {
+        if (!_magicBuilder.RemoveLast())
+            return;
+
+        _lastCastMessage = null;
+        RefreshMagicOptions();
+    }
+
+    private void OnMagicResetRequested()
+    {
+        _magicBuilder.Reset();
+        _lastCastMessage = null;
+        RefreshMagicOptions();
+    }
+
+    private void OnMagicCastRequested()
+    {
+        TryCastSpell();
+        UpdateMagicHud();
+    }
+
+    private void UpdateMagicHud()
+    {
+        if (_magicHud is null)
+            return;
+
+        var spellText = _magicBuilder.Words.Count == 0
+            ? "Выберите форму"
+            : string.Join(
+                " > ",
+                _magicBuilder.Words.Select(
+                    word => word.DisplayName));
+
+        _magicHud.SetSpellText(spellText);
+
+        _magicHud.SetMana(
+            _manaPool.Current,
+            _manaPool.Maximum);
+
+        _magicHud.SetManaCost(
+            _magicBuilder.IsComplete
+                ? _manaCostCalculator.Calculate(_magicBuilder)
+                : null);
+
+        _magicHud.SetCommandState(
+            _magicBuilder.Words.Count > 0,
+            _magicBuilder.IsComplete);
+
+        var status = _isNearManaSource
+            ? "E — восстановить ману"
+            : _lastCastMessage ?? "Составьте заклинание из слов";
+
+        _magicHud.SetStatus(status);
+    }
+
+    private void OnHostResized(int width, int height)
+    {
+        _ui?.Resize(width, height);
     }
 }

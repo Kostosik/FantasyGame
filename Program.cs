@@ -17,7 +17,7 @@ internal static class Program
 
 
         SilkNetDesktopHost.Run(
-            context => new GameMain(context.Runtime, input),
+            context => new GameMain(context, input),
 
             new DesktopGameHostOptions
             {
