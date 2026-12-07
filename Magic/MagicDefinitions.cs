@@ -25,7 +25,8 @@ public enum MagicWordCategory
 public sealed record MagicWordDefinition(
     MagicWordId Id,
     string DisplayName,
-    MagicWordCategory Category);
+    MagicWordCategory Category,
+    int ManaCost);
 
 public sealed record MagicFormDefinition(
     MagicWordId WordId,
@@ -38,31 +39,31 @@ public static class MagicCatalog
         WordsById = new()
         {
             [MagicWordId.Sphere] =
-                new(MagicWordId.Sphere, "Сфера", MagicWordCategory.Form),
+                new(MagicWordId.Sphere, "Сфера", MagicWordCategory.Form,2),
 
             [MagicWordId.Wall] =
-                new(MagicWordId.Wall, "Стена", MagicWordCategory.Form),
+                new(MagicWordId.Wall, "Стена", MagicWordCategory.Form,3),
 
             [MagicWordId.Storm] =
-                new(MagicWordId.Storm, "Шторм", MagicWordCategory.Form),
+                new(MagicWordId.Storm, "Шторм", MagicWordCategory.Form,4),
 
             [MagicWordId.Fire] =
-                new(MagicWordId.Fire, "Огонь", MagicWordCategory.Element),
+                new(MagicWordId.Fire, "Огонь", MagicWordCategory.Element, 2),
 
             [MagicWordId.Water] =
-                new(MagicWordId.Water, "Вода", MagicWordCategory.Element),
+                new(MagicWordId.Water, "Вода", MagicWordCategory.Element, 2),
 
             [MagicWordId.Air] =
-                new(MagicWordId.Air, "Воздух", MagicWordCategory.Element),
+                new(MagicWordId.Air, "Воздух", MagicWordCategory.Element, 2),
 
             [MagicWordId.Stone] =
-                new(MagicWordId.Stone, "Камень", MagicWordCategory.Element),
+                new(MagicWordId.Stone, "Камень", MagicWordCategory.Element, 2),
 
             [MagicWordId.Power] =
-                new(MagicWordId.Power, "Сила", MagicWordCategory.Modifier),
+                new(MagicWordId.Power, "Сила", MagicWordCategory.Modifier, 2),
 
             [MagicWordId.Duration] =
-                new(MagicWordId.Duration, "Продолжительность", MagicWordCategory.Modifier)
+                new(MagicWordId.Duration, "Продолжительность", MagicWordCategory.Modifier, 2)
         };
 
     private static readonly Dictionary<MagicWordId, MagicFormDefinition>
