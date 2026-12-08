@@ -69,7 +69,7 @@ internal sealed class GameMain : EngineGame
         Fixed32.FromFloat(ArenaMinY + ArenaHeight - PlayerRadius);
 
     private readonly Camera2D _camera;
-
+    private Vector2 _playerFacingDirection = new Vector2(0f, 1f);
     private readonly GameInputMap _input;
 
     private EntityId _player;
@@ -162,6 +162,10 @@ internal sealed class GameMain : EngineGame
         {
             // Нормализация исключает ускорение по диагонали.
             direction = direction.Normalize();
+
+            _playerFacingDirection = new Vector2(
+                direction.X.ToFloat(),
+                direction.Y.ToFloat());
 
             var displacement =
                 direction *
@@ -269,6 +273,31 @@ internal sealed class GameMain : EngineGame
                 Filled: true,
                 Space: DebugRenderSpace.World));
 
+        var arrowStart = new Vector2(
+    playerPosition.X.ToFloat(),
+    playerPosition.Y.ToFloat())
+    + _playerFacingDirection * 0.65f;
+
+        var arrowTip = arrowStart + _playerFacingDirection * 1.6f;
+        var arrowSide = new Vector2(
+    -_playerFacingDirection.Y,
+    _playerFacingDirection.X) * 0.3f;
+
+        graphics.Submit(new DrawDebugLineCommand(
+            arrowStart,
+            arrowTip,
+            DebugColor.Yellow));
+
+        graphics.Submit(new DrawDebugLineCommand(
+            arrowTip,
+            arrowTip - _playerFacingDirection * 0.5f + arrowSide,
+            DebugColor.Yellow));
+
+        graphics.Submit(new DrawDebugLineCommand(
+            arrowTip,
+            arrowTip - _playerFacingDirection * 0.5f - arrowSide,
+            DebugColor.Yellow));
+
         // Подсказка управления.
         graphics.Submit(
             new DrawDebugTextCommand(
@@ -281,6 +310,20 @@ internal sealed class GameMain : EngineGame
         _spellVisualSystem.Render(graphics);
         RenderMagicDebugPanel(graphics);
         _ui?.Render();
+    }
+
+    private static Vector2 NormalizeOrDefault(Vector2 value, Vector2 fallback)
+    {
+        float lengthSquared = value.X * value.X + value.Y * value.Y;
+
+        if (lengthSquared < 0.0001f)
+            return fallback;
+
+        float inverseLength = 1f / MathF.Sqrt(lengthSquared);
+
+        return new Vector2(
+            value.X * inverseLength,
+            value.Y * inverseLength);
     }
 
     protected override void OnShutdown()
@@ -417,11 +460,17 @@ internal sealed class GameMain : EngineGame
             Runtime.EcsWorld.GetReadOnly<WorldTransform2D>(
                 _player).Position;
 
+        var direction = _playerFacingDirection;
+
+        var spawnPosition = new Vector2(
+            playerPosition.X.ToFloat(),
+            playerPosition.Y.ToFloat())
+            + direction * (PlayerRadius + 0.9f);
+
         _spellVisualSystem.Show(
             _magicBuilder,
-            new Vector2(
-                playerPosition.X.ToFloat(),
-                playerPosition.Y.ToFloat() + 2.0f));
+            spawnPosition,
+            direction);
 
         _lastCastMessage = $"Spell applied. Spent {cost} mana.";
         _magicBuilder.Reset();

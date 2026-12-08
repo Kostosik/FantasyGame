@@ -8,15 +8,26 @@ namespace GameProject.Magic;
 public sealed class SpellVisualSystem
 {
     private const float VisualLifetimeSeconds = 1.0f;
-
+    private const float SphereSpeed = 12.0f;
+    private const float SphereLifetimeSeconds = 2.0f;
     private readonly List<ActiveSpellVisual> _active = new();
 
     public void Show(
         MagicSpellBuilder spell,
-        Vector2 position)
+        Vector2 position,
+        Vector2 direction)
     {
         ArgumentNullException.ThrowIfNull(spell);
+        var lengthSquared = direction.X * direction.X + direction.Y * direction.Y;
 
+        if (lengthSquared < 0.000001f)
+        {
+            throw new ArgumentException(
+                "Spell direction must be non-zero.",
+                nameof(direction));
+        }
+
+        direction /= MathF.Sqrt(lengthSquared);
         if (!spell.IsComplete)
         {
             throw new InvalidOperationException(
@@ -63,7 +74,8 @@ public sealed class SpellVisualSystem
                 form,
                 primaryElement,
                 secondaryElement,
-                position));
+                position,
+                direction));
     }
 
     public void Update(float deltaSeconds)
@@ -75,9 +87,17 @@ public sealed class SpellVisualSystem
                 nameof(deltaSeconds));
         }
 
+
+
         for (var i = _active.Count - 1; i >= 0; i--)
         {
             var visual = _active[i];
+
+            if (visual.Form == MagicWordId.Sphere)
+            {
+                visual.Position +=
+                    visual.Direction * SphereSpeed * deltaSeconds;
+            }
 
             visual.RemainingSeconds -= deltaSeconds;
 
@@ -258,12 +278,17 @@ public sealed class SpellVisualSystem
 
     private sealed class ActiveSpellVisual
     {
+
         public ActiveSpellVisual(
             MagicWordId form,
             MagicWordId primaryElement,
             MagicWordId? secondaryElement,
-            Vector2 position)
+            Vector2 position,Vector2 direction)
         {
+            Direction = direction;
+            RemainingSeconds = form == MagicWordId.Sphere
+                ? SphereLifetimeSeconds
+                : VisualLifetimeSeconds;
             Form = form;
             PrimaryElement = primaryElement;
             SecondaryElement = secondaryElement;
@@ -277,7 +302,9 @@ public sealed class SpellVisualSystem
 
         public MagicWordId? SecondaryElement { get; }
 
-        public Vector2 Position { get; }
+        public Vector2 Position { get; set; }
+
+        public Vector2 Direction { get; }
 
         public float RemainingSeconds { get; set; }
     }
