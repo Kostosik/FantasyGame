@@ -2,6 +2,7 @@
 using Engine.Camera;
 using Engine.Core.Assets;
 using Engine.Core.Math;
+using Engine.Core.Systems;
 using Engine.Core.Time;
 using Engine.ECS.Components;
 using Engine.ECS.Entities;
@@ -10,6 +11,7 @@ using Engine.Graphics.DebugGraphics;
 using Engine.Graphics.Fonts;
 using Engine.Hosting.Desktop;
 using Engine.Input;
+using Engine.Physics;
 using Engine.Physics.Components;
 using Engine.Physics.Queries;
 using Engine.Physics.Shapes;
@@ -17,11 +19,13 @@ using Engine.Runtime;
 using Engine.UI.Core;
 using Engine.UI.Styling;
 using GameProject.Arena;
+using GameProject.Characters.Movement;
 using GameProject.Input;
 using GameProject.Interactions;
 using GameProject.Magic;
 using GameProject.UI;
 using GameProject.WorldObjects.Flammability;
+using GameProject.WorldObjects.ManaSource;
 
 namespace GameProject;
 
@@ -33,6 +37,13 @@ internal sealed class GameMain : EngineGame
 
     private InteractionSystem? _interactionSystem;
     private InteractionReactionApplierRegistry? _reactionAppliers;
+
+    private EntityId _manaSource;
+
+    private PlayerWorldInteractionSystem? _playerWorldInteractionSystem;
+
+    private IDisposable? _manaSourceHandlerRegistration;
+    private IDisposable? _manaSourceApplierRegistration;
 
     private IDisposable? _trainingTargetHandlerRegistration;
     private IDisposable? _trainingTargetApplierRegistration;
@@ -72,18 +83,6 @@ internal sealed class GameMain : EngineGame
 
     private const float PlayerRadius = 0.5f;
 
-    private static readonly Fixed32 MinPlayerX =
-        Fixed32.FromFloat(ArenaMinX + PlayerRadius);
-
-    private static readonly Fixed32 MaxPlayerX =
-        Fixed32.FromFloat(ArenaMinX + ArenaWidth - PlayerRadius);
-
-    private static readonly Fixed32 MinPlayerY =
-        Fixed32.FromFloat(ArenaMinY + PlayerRadius);
-
-    private static readonly Fixed32 MaxPlayerY =
-        Fixed32.FromFloat(ArenaMinY + ArenaHeight - PlayerRadius);
-
     private readonly Camera2D _camera;
     private Vector2 _playerFacingDirection = new Vector2(0f, 1f);
     private readonly GameInputMap _input;
@@ -115,7 +114,44 @@ internal sealed class GameMain : EngineGame
                     Fixed32.Zero,
                     Fixed32.FromInt(-10))));
 
+        Runtime.EcsWorld.Add(
+            _player,
+            PhysicsBody2D.Dynamic(Fixed32.One));
+
+        Runtime.EcsWorld.Add(
+            _player,
+            new Collider2D(
+                new CircleShape2D(
+                    Fixed32.FromFloat(PlayerRadius))));
+
+        Runtime.EcsWorld.Add(
+            _player,
+            new CharacterMovement(
+                Fixed32.FromFloat(MovementSpeed),
+                new FixedVector2(
+                    Fixed32.Zero,
+                    Fixed32.One)));
+
+        _manaSource = Runtime.EcsWorld.CreateEntity();
+
+        Runtime.EcsWorld.Add(
+            _manaSource,
+            new WorldTransform2D(
+                new FixedVector2(
+                    Fixed32.FromFloat(ManaSourceX),
+                    Fixed32.FromFloat(ManaSourceY))));
+
+        Runtime.EcsWorld.Add(
+            _manaSource,
+            new WorldInteractable(
+                Fixed32.FromFloat(ManaSourceInteractionRadius)));
+
+
         _trainingTarget = Runtime.EcsWorld.CreateEntity();
+
+        Runtime.EcsWorld.Add(
+            _trainingTarget,
+            PhysicsBody2D.Static());
 
         Runtime.EcsWorld.Add(
             _trainingTarget,
@@ -124,8 +160,8 @@ internal sealed class GameMain : EngineGame
                     Fixed32.FromInt(18),
                     Fixed32.FromInt(14))));
         Runtime.EcsWorld.Add(
-    _trainingTarget,
-    new FlammableObjectState());
+            _trainingTarget,
+            new FlammableObjectState());
 
         Runtime.EcsWorld.Add(
             _trainingTarget,
@@ -161,6 +197,10 @@ internal sealed class GameMain : EngineGame
 
         Runtime.EcsWorld.Add(
             stoneObstacle,
+            PhysicsBody2D.Static());
+
+        Runtime.EcsWorld.Add(
+            stoneObstacle,
             new WorldTransform2D(
                 new FixedVector2(
                     Fixed32.FromFloat(16.5f),
@@ -173,6 +213,22 @@ internal sealed class GameMain : EngineGame
                     new FixedVector2(
                         Fixed32.FromInt(3),
                         Fixed32.FromInt(7)))));
+
+        _manaSourceHandlerRegistration =
+    _interactionSystem.RegisterHandler(
+        _manaSource,
+        new ManaSourceInteractionHandler());
+
+        _manaSourceApplierRegistration =
+            _reactionAppliers.Register(
+                new ManaSourceRestoreApplier(_manaPool));
+
+        _playerWorldInteractionSystem =
+            new PlayerWorldInteractionSystem(
+                Runtime.EcsWorld,
+                _player,
+                _interactionSystem,
+                _reactionAppliers);
 
         // —начала масштаб, затем границы мира:
         // Camera2D использует Zoom при ограничении позиции.
@@ -192,6 +248,73 @@ internal sealed class GameMain : EngineGame
             "FantasyGame initialized.");
         RefreshMagicOptions();
         InitializeUi();
+    }
+
+    private void CreateArenaBoundaries()
+    {
+        var thickness = Fixed32.FromInt(2);
+        var halfThickness =
+            thickness * Fixed32.FromRatio(1, 2);
+
+        var centerX =
+            Fixed32.FromFloat(ArenaMinX + ArenaWidth * 0.5f);
+
+        var centerY =
+            Fixed32.FromFloat(ArenaMinY + ArenaHeight * 0.5f);
+
+        var verticalSize =
+            Fixed32.FromFloat(ArenaHeight) +
+            thickness * Fixed32.FromInt(2);
+
+        var horizontalSize =
+            Fixed32.FromFloat(ArenaWidth) +
+            thickness * Fixed32.FromInt(2);
+
+        CreateStaticObstacle(
+            new FixedVector2(
+                Fixed32.FromFloat(ArenaMinX) - halfThickness,
+                centerY),
+            new FixedVector2(thickness, verticalSize));
+
+        CreateStaticObstacle(
+            new FixedVector2(
+                Fixed32.FromFloat(ArenaMinX + ArenaWidth) + halfThickness,
+                centerY),
+            new FixedVector2(thickness, verticalSize));
+
+        CreateStaticObstacle(
+            new FixedVector2(
+                centerX,
+                Fixed32.FromFloat(ArenaMinY) - halfThickness),
+            new FixedVector2(horizontalSize, thickness));
+
+        CreateStaticObstacle(
+            new FixedVector2(
+                centerX,
+                Fixed32.FromFloat(ArenaMinY + ArenaHeight) + halfThickness),
+            new FixedVector2(horizontalSize, thickness));
+    }
+
+    private EntityId CreateStaticObstacle(
+        FixedVector2 position,
+        FixedVector2 size)
+    {
+        var entity = Runtime.EcsWorld.CreateEntity();
+
+        Runtime.EcsWorld.Add(
+            entity,
+            new WorldTransform2D(position));
+
+        Runtime.EcsWorld.Add(
+            entity,
+            PhysicsBody2D.Static());
+
+        Runtime.EcsWorld.Add(
+            entity,
+            new Collider2D(
+                new AabbShape2D(size)));
+
+        return entity;
     }
 
     protected override void OnUpdate(TimeSnapshot time)
@@ -236,40 +359,16 @@ internal sealed class GameMain : EngineGame
         _spellProjectileSystem?.Update(deltaSeconds);
         _spellVisualSystem.Update(deltaSeconds);
 
-        if (direction.LengthSquared() > Fixed32.Zero)
-        {
-            // Ќормализаци€ исключает ускорение по диагонали.
-            direction = direction.Normalize();
+        ref var movement =
+            ref Runtime.EcsWorld.Get<CharacterMovement>(_player);
 
-            _playerFacingDirection = new Vector2(
-                direction.X.ToFloat(),
-                direction.Y.ToFloat());
+        movement.SetMoveDirection(direction);
 
-            var displacement =
-                direction *
-                Fixed32.FromFloat(
-                    MovementSpeed * deltaSeconds);
+        var facing = movement.FacingDirection;
 
-            ref var transform =
-                ref Runtime.EcsWorld.Get<WorldTransform2D>(
-                    _player);
-
-            var nextPosition =
-                transform.Position + displacement;
-
-            // ќграничиваем положение центра игрока,
-            // оставл€€ его радиус внутри арены.
-            transform.Position = new FixedVector2(
-                Fixed32.Clamp(
-                    nextPosition.X,
-                    MinPlayerX,
-                    MaxPlayerX),
-
-                Fixed32.Clamp(
-                    nextPosition.Y,
-                    MinPlayerY,
-                    MaxPlayerY));
-        }
+        _playerFacingDirection = new Vector2(
+            facing.X.ToFloat(),
+            facing.Y.ToFloat());
 
         var playerPosition =
             Runtime.EcsWorld.GetReadOnly<WorldTransform2D>(
@@ -281,7 +380,32 @@ internal sealed class GameMain : EngineGame
                 playerPosition.Y.ToFloat()),
             deltaSeconds,
             smoothTime: 0.15f);
-        UpdateManaSourceInteraction(input, playerPosition);
+        if (_ui?.Focus.FocusedWidget is null &&
+    input.IsPressed(_input.Interact))
+        {
+            var status = _playerWorldInteractionSystem!.TryInteract(
+                new FixedVector2(
+                    Fixed32.FromFloat(_playerFacingDirection.X),
+                    Fixed32.FromFloat(_playerFacingDirection.Y)));
+
+            _lastCastMessage = status switch
+            {
+                PlayerWorldInteractionStatus.Applied =>
+                    "Interaction completed.",
+
+                PlayerWorldInteractionStatus.NoTarget =>
+                    "No interactable object is in range.",
+
+                PlayerWorldInteractionStatus.NoReaction =>
+                    "The object did not respond.",
+
+                _ => _lastCastMessage
+            };
+        }
+        else
+        {
+            _playerWorldInteractionSystem!.Update();
+        }
         UpdateMagicDebugInput(input);
 
         UpdateMagicHud();
@@ -440,6 +564,16 @@ internal sealed class GameMain : EngineGame
             value.Y * inverseLength);
     }
 
+    protected override void ConfigureRuntime()
+    {
+        var characterMovementSystem =
+            new CharacterMovementSystem(Runtime.EcsWorld);
+
+        Runtime.Scheduler
+            .Add(characterMovementSystem, SystemPhase.FixedUpdate)
+            .Before<PhysicsSystem2D>();
+    }
+
     protected override void OnShutdown()
     {
         _hostContext.Resized -= OnHostResized;
@@ -451,7 +585,10 @@ internal sealed class GameMain : EngineGame
 
         _trainingTargetHandlerRegistration?.Dispose();
         _trainingTargetApplierRegistration?.Dispose();
+        _manaSourceHandlerRegistration?.Dispose();
+        _manaSourceApplierRegistration?.Dispose();
 
+        _trainingTargetExtinguishingApplierRegistration?.Dispose();
         _interactionSystem?.Dispose();
         _reactionAppliers?.Dispose();
     }
@@ -530,9 +667,9 @@ internal sealed class GameMain : EngineGame
             $"Mana: {_manaPool.Current} / {_manaPool.Maximum}",
             DebugColor.White);
 
-        if (_isNearManaSource)
+        if (_playerWorldInteractionSystem?.CurrentTarget is not null)
         {
-            DrawLine("E: Restore mana", DebugColor.Blue);
+            DrawLine("E: Interact", DebugColor.Blue);
         }
 
         DrawLine("Tab: Select | Space: Add", DebugColor.White);
@@ -834,8 +971,8 @@ internal sealed class GameMain : EngineGame
             _magicBuilder.Words.Count > 0,
             _magicBuilder.IsComplete);
 
-        var status = _isNearManaSource
-            ? "E Ч восстановить ману"
+        var status = _playerWorldInteractionSystem?.CurrentTarget is not null
+            ? "E: Interact"
             : _lastCastMessage ?? "—оставьте заклинание из слов";
 
         _magicHud.SetStatus(status);
