@@ -21,6 +21,7 @@ using GameProject.Input;
 using GameProject.Interactions;
 using GameProject.Magic;
 using GameProject.UI;
+using GameProject.WorldObjects.Flammability;
 
 namespace GameProject;
 
@@ -35,11 +36,9 @@ internal sealed class GameMain : EngineGame
 
     private IDisposable? _trainingTargetHandlerRegistration;
     private IDisposable? _trainingTargetApplierRegistration;
-
+    private IDisposable? _trainingTargetExtinguishingApplierRegistration;
 
     private EntityId _trainingTarget;
-    private PhysicsQuery2D? _physicsQuery;
-
     private UiSystem? _ui;
     private MagicHud? _magicHud;
 
@@ -124,13 +123,14 @@ internal sealed class GameMain : EngineGame
                 new FixedVector2(
                     Fixed32.FromInt(18),
                     Fixed32.FromInt(14))));
+        Runtime.EcsWorld.Add(
+    _trainingTarget,
+    new FlammableObjectState());
 
         Runtime.EcsWorld.Add(
             _trainingTarget,
             new Collider2D(
                 new CircleShape2D(Fixed32.FromInt(1))));
-
-        _physicsQuery = new PhysicsQuery2D(Runtime.EcsWorld);
 
         var physicsQuery = new PhysicsQuery2D(Runtime.EcsWorld);
 
@@ -142,13 +142,37 @@ internal sealed class GameMain : EngineGame
         _trainingTargetHandlerRegistration =
             _interactionSystem.RegisterHandler(
                 _trainingTarget,
-                new TrainingTargetInteractionHandler());
+                new FlammableObjectInteractionHandler(
+                    Runtime.EcsWorld));
 
         _trainingTargetApplierRegistration =
             _reactionAppliers.Register(
-                new TrainingTargetImpactApplier());
+                new FlammableObjectIgnitionApplier(
+                    Runtime.EcsWorld));
+
+        _trainingTargetExtinguishingApplierRegistration =
+            _reactionAppliers.Register(
+                new FlammableObjectExtinguishingApplier(
+                    Runtime.EcsWorld));
 
         _spellProjectileSystem.Impacted += OnSpellProjectileImpacted;
+
+        var stoneObstacle = Runtime.EcsWorld.CreateEntity();
+
+        Runtime.EcsWorld.Add(
+            stoneObstacle,
+            new WorldTransform2D(
+                new FixedVector2(
+                    Fixed32.FromFloat(16.5f),
+                    Fixed32.FromFloat(0.5f))));
+
+        Runtime.EcsWorld.Add(
+            stoneObstacle,
+            new Collider2D(
+                new AabbShape2D(
+                    new FixedVector2(
+                        Fixed32.FromInt(3),
+                        Fixed32.FromInt(7)))));
 
         // Сначала масштаб, затем границы мира:
         // Camera2D использует Zoom при ограничении позиции.
@@ -302,6 +326,29 @@ internal sealed class GameMain : EngineGame
                 DebugColor.Yellow,
                 Filled: false,
                 Space: DebugRenderSpace.World));
+
+        if (Runtime.EcsWorld
+    .GetReadOnly<FlammableObjectState>(_trainingTarget)
+    .IsBurning)
+        {
+            var center = new Vector2(18.0f, 14.0f);
+
+            graphics.Submit(
+                new DrawDebugCircleCommand(
+                    center,
+                    0.55f,
+                    new DebugColor(230, 70, 15),
+                    Filled: true,
+                    Segments: 20));
+
+            graphics.Submit(
+                new DrawDebugCircleCommand(
+                    center + new Vector2(0.0f, 0.65f),
+                    0.3f,
+                    new DebugColor(255, 170, 30),
+                    Filled: true,
+                    Segments: 16));
+        }
 
         // Место восстановления маны.
         graphics.Submit(
