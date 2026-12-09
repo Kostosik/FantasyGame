@@ -8,8 +8,6 @@ namespace GameProject.Magic;
 public sealed class SpellVisualSystem
 {
     private const float VisualLifetimeSeconds = 1.0f;
-    private const float SphereSpeed = 12.0f;
-    private const float SphereLifetimeSeconds = 2.0f;
     private readonly List<ActiveSpellVisual> _active = new();
 
     public void Show(
@@ -46,7 +44,11 @@ public sealed class SpellVisualSystem
 
         var form = words[0].Id;
         var primaryElement = words[1].Id;
-
+        if (form == MagicWordId.Sphere)
+        {
+            throw new InvalidOperationException(
+                "Sphere must be spawned through SpellProjectileSystem.");
+        }
         MagicWordId? secondaryElement = null;
 
         if (form == MagicWordId.Storm)
@@ -78,6 +80,16 @@ public sealed class SpellVisualSystem
                 direction));
     }
 
+    public void RenderProjectile(
+    IGraphicsDevice graphics,
+    MagicWordId element,
+    Vector2 position)
+    {
+        ArgumentNullException.ThrowIfNull(graphics);
+
+        RenderSphere(graphics, element, position);
+    }
+
     public void Update(float deltaSeconds)
     {
         if (!float.IsFinite(deltaSeconds) ||
@@ -87,17 +99,9 @@ public sealed class SpellVisualSystem
                 nameof(deltaSeconds));
         }
 
-
-
         for (var i = _active.Count - 1; i >= 0; i--)
         {
             var visual = _active[i];
-
-            if (visual.Form == MagicWordId.Sphere)
-            {
-                visual.Position +=
-                    visual.Direction * SphereSpeed * deltaSeconds;
-            }
 
             visual.RemainingSeconds -= deltaSeconds;
 
@@ -130,18 +134,28 @@ public sealed class SpellVisualSystem
     }
 
     private static void RenderSphere(
+    IGraphicsDevice graphics,
+    ActiveSpellVisual visual)
+    {
+        RenderSphere(
+            graphics,
+            visual.PrimaryElement,
+            visual.Position);
+    }
+
+    private static void RenderSphere(
         IGraphicsDevice graphics,
-        ActiveSpellVisual visual)
+        MagicWordId element, Vector2 position)
     {
         var color = GetElementColor(
-            visual.PrimaryElement);
+            element);
 
         var highlight = GetHighlightColor(
-            visual.PrimaryElement);
+            element);
 
         graphics.Submit(
             new DrawDebugCircleCommand(
-                visual.Position,
+                position,
                 0.8f,
                 color,
                 Filled: true,
@@ -149,7 +163,7 @@ public sealed class SpellVisualSystem
 
         graphics.Submit(
             new DrawDebugCircleCommand(
-                visual.Position + new Vector2(-0.15f, 0.2f),
+                position + new Vector2(-0.15f, 0.2f),
                 0.3f,
                 highlight,
                 Filled: true,
@@ -157,7 +171,7 @@ public sealed class SpellVisualSystem
 
         graphics.Submit(
             new DrawDebugCircleCommand(
-                visual.Position,
+                position,
                 1.2f,
                 DebugColor.White,
                 Filled: false,
@@ -286,9 +300,7 @@ public sealed class SpellVisualSystem
             Vector2 position,Vector2 direction)
         {
             Direction = direction;
-            RemainingSeconds = form == MagicWordId.Sphere
-                ? SphereLifetimeSeconds
-                : VisualLifetimeSeconds;
+            RemainingSeconds = VisualLifetimeSeconds;
             Form = form;
             PrimaryElement = primaryElement;
             SecondaryElement = secondaryElement;

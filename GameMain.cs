@@ -16,6 +16,7 @@ using Engine.Physics.Shapes;
 using Engine.Runtime;
 using Engine.UI.Core;
 using Engine.UI.Styling;
+using GameProject.Arena;
 using GameProject.Input;
 using GameProject.Interactions;
 using GameProject.Magic;
@@ -26,6 +27,15 @@ namespace GameProject;
 internal sealed class GameMain : EngineGame
 {
     private readonly DesktopGameHostContext _hostContext;
+
+    private SpellProjectileSystem? _spellProjectileSystem;
+
+    private InteractionSystem? _interactionSystem;
+    private InteractionReactionApplierRegistry? _reactionAppliers;
+
+    private IDisposable? _trainingTargetHandlerRegistration;
+    private IDisposable? _trainingTargetApplierRegistration;
+
 
     private EntityId _trainingTarget;
     private PhysicsQuery2D? _physicsQuery;
@@ -122,29 +132,23 @@ internal sealed class GameMain : EngineGame
 
         _physicsQuery = new PhysicsQuery2D(Runtime.EcsWorld);
 
-        var origin = new FixedVector2(
-    Fixed32.Zero,
-    Fixed32.FromInt(14));
+        var physicsQuery = new PhysicsQuery2D(Runtime.EcsWorld);
 
-        var direction = new FixedVector2(
-            Fixed32.One,
-            Fixed32.Zero);
+        _spellProjectileSystem = new SpellProjectileSystem(physicsQuery);
 
-        var found = _physicsQuery.Raycast(
-            origin,
-            direction,
-            Fixed32.FromInt(30),
-            out var hit);
+        _interactionSystem = new InteractionSystem(Runtime.EcsWorld);
+        _reactionAppliers = new InteractionReactionApplierRegistry();
 
-        if (!found || hit.Entity != _trainingTarget)
-        {
-            throw new InvalidOperationException(
-                "Physics query failed to detect training target.");
-        }
+        _trainingTargetHandlerRegistration =
+            _interactionSystem.RegisterHandler(
+                _trainingTarget,
+                new TrainingTargetInteractionHandler());
 
-        Console.WriteLine(
-            $"Physics query passed. Hit: {hit.Entity}, " +
-            $"point: {hit.Point}");
+        _trainingTargetApplierRegistration =
+            _reactionAppliers.Register(
+                new TrainingTargetImpactApplier());
+
+        _spellProjectileSystem.Impacted += OnSpellProjectileImpacted;
 
         // Сначала масштаб, затем границы мира:
         // Camera2D использует Zoom при ограничении позиции.
@@ -204,7 +208,10 @@ internal sealed class GameMain : EngineGame
 
         var deltaSeconds =
             (float)time.Delta.TotalSeconds;
+
+        _spellProjectileSystem?.Update(deltaSeconds);
         _spellVisualSystem.Update(deltaSeconds);
+
         if (direction.LengthSquared() > Fixed32.Zero)
         {
             // Нормализация исключает ускорение по диагонали.
@@ -354,6 +361,19 @@ internal sealed class GameMain : EngineGame
                 Scale: 1.5f,
                 Space: DebugRenderSpace.Screen));
 
+        if (_spellProjectileSystem is not null)
+        {
+            foreach (var projectile in _spellProjectileSystem.Projectiles)
+            {
+                _spellVisualSystem.RenderProjectile(
+                    graphics,
+                    projectile.Element,
+                    new Vector2(
+                        projectile.Position.X.ToFloat(),
+                        projectile.Position.Y.ToFloat()));
+            }
+        }
+
         _spellVisualSystem.Render(graphics);
         RenderMagicDebugPanel(graphics);
         _ui?.Render();
@@ -378,6 +398,15 @@ internal sealed class GameMain : EngineGame
         _hostContext.Resized -= OnHostResized;
         Console.WriteLine(
             "FantasyGame stopped.");
+
+        if (_spellProjectileSystem is not null)
+            _spellProjectileSystem.Impacted -= OnSpellProjectileImpacted;
+
+        _trainingTargetHandlerRegistration?.Dispose();
+        _trainingTargetApplierRegistration?.Dispose();
+
+        _interactionSystem?.Dispose();
+        _reactionAppliers?.Dispose();
     }
 
     private void RenderMagicDebugPanel(
@@ -514,14 +543,65 @@ internal sealed class GameMain : EngineGame
             playerPosition.Y.ToFloat())
             + direction * (PlayerRadius + 0.9f);
 
-        _spellVisualSystem.Show(
-            _magicBuilder,
-            spawnPosition,
-            direction);
+        if (_magicBuilder.Words[0].Id == MagicWordId.Sphere)
+        {
+            _spellProjectileSystem!.Spawn(
+                _player,
+                _magicBuilder.Words[1].Id,
+                spawnPosition,
+                direction);
+        }
+        else
+        {
+            _spellVisualSystem.Show(
+                _magicBuilder,
+                spawnPosition,
+                direction);
+        }
 
         _lastCastMessage = $"Spell applied. Spent {cost} mana.";
         _magicBuilder.Reset();
         RefreshMagicOptions();
+    }
+
+    private void OnSpellProjectileImpacted(
+    SpellProjectileImpact impact)
+    {
+        var interaction = new Interaction(
+            MagicInteractionTypes.ElementalImpact,
+            impact.Source,
+            impact.Hit.Entity,
+            new MagicImpactPayload(impact.Element));
+
+        var context = new InteractionContext(
+            Direction: impact.Direction,
+            Contact: new InteractionContact(
+                impact.Hit.Point,
+                impact.Hit.Normal));
+
+        var result = _interactionSystem!.Evaluate(
+            interaction,
+            context);
+
+        var appliedCount = _reactionAppliers!.Apply(
+            interaction,
+            context,
+            result);
+
+        if (appliedCount > 0)
+        {
+            var elementName =
+                MagicCatalog.GetWord(impact.Element).DisplayName;
+
+            _lastCastMessage = $"Target hit by {elementName}.";
+        }
+        else
+        {
+            _lastCastMessage =
+                $"Sphere hit {impact.Hit.Entity}, but no reaction was registered.";
+        }
+
+        UpdateMagicHud();
     }
 
     private void UpdateManaSourceInteraction(
