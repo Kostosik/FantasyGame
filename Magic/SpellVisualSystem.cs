@@ -293,7 +293,6 @@ public sealed class SpellVisualSystem
             PrimaryElement = primaryElement;
             SecondaryElement = secondaryElement;
             Position = position;
-            RemainingSeconds = VisualLifetimeSeconds;
         }
 
         public MagicWordId Form { get; }

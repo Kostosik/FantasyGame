@@ -10,10 +10,14 @@ using Engine.Graphics.DebugGraphics;
 using Engine.Graphics.Fonts;
 using Engine.Hosting.Desktop;
 using Engine.Input;
+using Engine.Physics.Components;
+using Engine.Physics.Queries;
+using Engine.Physics.Shapes;
 using Engine.Runtime;
 using Engine.UI.Core;
 using Engine.UI.Styling;
 using GameProject.Input;
+using GameProject.Interactions;
 using GameProject.Magic;
 using GameProject.UI;
 
@@ -22,6 +26,9 @@ namespace GameProject;
 internal sealed class GameMain : EngineGame
 {
     private readonly DesktopGameHostContext _hostContext;
+
+    private EntityId _trainingTarget;
+    private PhysicsQuery2D? _physicsQuery;
 
     private UiSystem? _ui;
     private MagicHud? _magicHud;
@@ -98,6 +105,46 @@ internal sealed class GameMain : EngineGame
                 new FixedVector2(
                     Fixed32.Zero,
                     Fixed32.FromInt(-10))));
+
+        _trainingTarget = Runtime.EcsWorld.CreateEntity();
+
+        Runtime.EcsWorld.Add(
+            _trainingTarget,
+            new WorldTransform2D(
+                new FixedVector2(
+                    Fixed32.FromInt(18),
+                    Fixed32.FromInt(14))));
+
+        Runtime.EcsWorld.Add(
+            _trainingTarget,
+            new Collider2D(
+                new CircleShape2D(Fixed32.FromInt(1))));
+
+        _physicsQuery = new PhysicsQuery2D(Runtime.EcsWorld);
+
+        var origin = new FixedVector2(
+    Fixed32.Zero,
+    Fixed32.FromInt(14));
+
+        var direction = new FixedVector2(
+            Fixed32.One,
+            Fixed32.Zero);
+
+        var found = _physicsQuery.Raycast(
+            origin,
+            direction,
+            Fixed32.FromInt(30),
+            out var hit);
+
+        if (!found || hit.Entity != _trainingTarget)
+        {
+            throw new InvalidOperationException(
+                "Physics query failed to detect training target.");
+        }
+
+        Console.WriteLine(
+            $"Physics query passed. Hit: {hit.Entity}, " +
+            $"point: {hit.Point}");
 
         // Сначала масштаб, затем границы мира:
         // Camera2D использует Zoom при ограничении позиции.
