@@ -37,7 +37,7 @@ internal sealed class GameMain : EngineGame
 
     private InteractionSystem? _interactionSystem;
     private InteractionReactionApplierRegistry? _reactionAppliers;
-
+    private readonly MagicSpellResolver _magicSpellResolver = new();
     private EntityId _manaSource;
 
     private PlayerWorldInteractionSystem? _playerWorldInteractionSystem;
@@ -688,6 +688,9 @@ internal sealed class GameMain : EngineGame
             return;
         }
 
+        var resolvedSpell =
+    _magicSpellResolver.Resolve(_magicBuilder.Words);
+
         var cost = _manaCostCalculator.Calculate(_magicBuilder);
 
         if (_manaPool.Current < cost)
@@ -727,18 +730,18 @@ internal sealed class GameMain : EngineGame
             playerPosition.Y.ToFloat())
             + direction * (PlayerRadius + 0.9f);
 
-        if (_magicBuilder.Words[0].Id == MagicWordId.Sphere)
+        if (resolvedSpell.Form == MagicWordId.Sphere)
         {
             _spellProjectileSystem!.Spawn(
                 _player,
-                _magicBuilder.Words[1].Id,
+                resolvedSpell.PrimaryElement.Id,
                 spawnPosition,
                 direction);
         }
         else
         {
             _spellVisualSystem.Show(
-                _magicBuilder,
+                resolvedSpell,
                 spawnPosition,
                 direction);
         }
@@ -755,7 +758,7 @@ internal sealed class GameMain : EngineGame
             MagicInteractionTypes.ElementalImpact,
             impact.Source,
             impact.Hit.Entity,
-            new MagicImpactPayload(impact.Element));
+            new MagicImpactPayload(MagicElementCatalog.Get(impact.Element)));
 
         var context = new InteractionContext(
             Direction: impact.Direction,

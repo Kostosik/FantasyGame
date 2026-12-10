@@ -11,7 +11,7 @@ public sealed class SpellVisualSystem
     private readonly List<ActiveSpellVisual> _active = new();
 
     public void Show(
-        MagicSpellBuilder spell,
+        ResolvedMagicSpell spell,
         Vector2 position,
         Vector2 direction)
     {
@@ -25,47 +25,27 @@ public sealed class SpellVisualSystem
                 nameof(direction));
         }
 
-        direction /= MathF.Sqrt(lengthSquared);
-        if (!spell.IsComplete)
-        {
-            throw new InvalidOperationException(
-                "Cannot display an incomplete spell.");
-        }
+        var form = spell.Form;
+        var primaryElement = spell.PrimaryElement.Id;
 
-        var words = spell.Words;
+        MagicWordId? secondaryElement =
+            spell.AdditionalElements.Count > 0
+                ? spell.AdditionalElements[0].Id
+                : null;
 
-        if (words.Count < 2 ||
-            words[0].Category != MagicWordCategory.Form ||
-            words[1].Category != MagicWordCategory.Element)
-        {
-            throw new InvalidOperationException(
-                "Invalid spell structure.");
-        }
-
-        var form = words[0].Id;
-        var primaryElement = words[1].Id;
         if (form == MagicWordId.Sphere)
         {
             throw new InvalidOperationException(
                 "Sphere must be spawned through SpellProjectileSystem.");
         }
-        MagicWordId? secondaryElement = null;
 
-        if (form == MagicWordId.Storm)
+        if (form == MagicWordId.Storm && secondaryElement is null)
         {
-            if (words.Count < 3 ||
-                words[2].Category != MagicWordCategory.Element)
-            {
-                throw new InvalidOperationException(
-                    "Storm requires two elements.");
-            }
-
-            secondaryElement = words[2].Id;
+            throw new InvalidOperationException(
+                "Storm requires two elements.");
         }
 
-        if (form is not MagicWordId.Sphere
-            and not MagicWordId.Wall
-            and not MagicWordId.Storm)
+        if (form is not MagicWordId.Wall and not MagicWordId.Storm)
         {
             throw new NotSupportedException(
                 $"Unsupported spell form: {form}");

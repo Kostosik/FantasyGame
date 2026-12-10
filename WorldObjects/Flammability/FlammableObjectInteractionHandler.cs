@@ -28,48 +28,56 @@ public sealed class FlammableObjectInteractionHandler
         Interaction interaction,
         in InteractionContext context)
     {
-        if (interaction.Payload is not MagicImpactPayload payload)
-            return false;
-
-        if (!_world.Exists(interaction.Target) ||
-            !_world.Has<FlammableObjectState>(interaction.Target))
+        if (interaction.Payload is not MagicImpactPayload payload ||
+            !TryGetTargetBurningState(interaction, out var isBurning))
         {
             return false;
         }
 
-        var isBurning = _world
-            .GetReadOnly<FlammableObjectState>(interaction.Target)
-            .IsBurning;
-
-        return payload.Element switch
-        {
-            MagicWordId.Fire => !isBurning,
-            MagicWordId.Water => isBurning,
-            _ => false
-        };
+        return isBurning
+            ? payload.Element.HasTrait(MagicElementTraits.Moisture)
+            : payload.Element.HasTrait(MagicElementTraits.Heat);
     }
 
     public InteractionResponse Evaluate(
         Interaction interaction,
         in InteractionContext context)
     {
-        if (interaction.Payload is not MagicImpactPayload payload)
-            return InteractionResponse.Empty;
-
-        IInteractionReaction? reaction = payload.Element switch
+        if (interaction.Payload is not MagicImpactPayload payload ||
+            !TryGetTargetBurningState(interaction, out var isBurning))
         {
-            MagicWordId.Fire =>
-                new IgniteFlammableObjectReaction(),
+            return InteractionResponse.Empty;
+        }
 
-            MagicWordId.Water =>
-                new ExtinguishFlammableObjectReaction(),
-
-            _ => null
-        };
+        IInteractionReaction? reaction = isBurning
+            ? payload.Element.HasTrait(MagicElementTraits.Moisture)
+                ? new ExtinguishFlammableObjectReaction()
+                : null
+            : payload.Element.HasTrait(MagicElementTraits.Heat)
+                ? new IgniteFlammableObjectReaction()
+                : null;
 
         return reaction is null
             ? InteractionResponse.Empty
             : new InteractionResponse(
                 new IInteractionReaction[] { reaction });
+    }
+
+    private bool TryGetTargetBurningState(
+    Interaction interaction,
+    out bool isBurning)
+    {
+        if (!_world.Exists(interaction.Target) ||
+            !_world.Has<FlammableObjectState>(interaction.Target))
+        {
+            isBurning = false;
+            return false;
+        }
+
+        isBurning = _world
+            .GetReadOnly<FlammableObjectState>(interaction.Target)
+            .IsBurning;
+
+        return true;
     }
 }

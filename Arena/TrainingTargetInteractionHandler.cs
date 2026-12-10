@@ -26,7 +26,7 @@ public sealed class TrainingTargetInteractionHandler
         return new InteractionResponse(
             new IInteractionReaction[]
             {
-                new TrainingTargetImpactReaction(payload.Element)
+                new TrainingTargetImpactReaction(payload.Element.Id)
             });
     }
 }
