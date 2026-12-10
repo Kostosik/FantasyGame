@@ -46,8 +46,14 @@ public sealed class CharacterMovementSystem : IFixedUpdateSystem
                 direction = direction.Normalize();
             }
 
-            body.Velocity =
-                direction * item.Component.Speed;
+            var velocity = direction * item.Component.Speed;
+
+            if (velocity != FixedVector2.Zero && body.IsSleeping)
+            {
+                body.WakeUp();
+            }
+
+            body.Velocity = velocity;
         }
     }
 }

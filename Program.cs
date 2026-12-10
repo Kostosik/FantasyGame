@@ -1,7 +1,9 @@
 
+using Engine.Core.Time;
 using Engine.Hosting.Desktop;
 using Engine.Hosting.Desktop.SilkNet;
 using Engine.Input;
+using Engine.Runtime;
 using Engine.Serialization.Content;
 using Engine.Serialization.UI;
 using Engine.UI.Assets;
@@ -25,6 +27,11 @@ internal static class Program
                 Width = 1280,
                 Height = 720,
                 InputActions = input.ActionMap,
+
+                RuntimeOptions = new EngineRuntimeOptions
+                {
+                    SimulationRate = new SimulationRate(60)
+                },
 
                 ConfigureContentLoaders = loaders =>
                 {

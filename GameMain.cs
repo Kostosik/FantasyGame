@@ -213,7 +213,7 @@ internal sealed class GameMain : EngineGame
                     new FixedVector2(
                         Fixed32.FromInt(3),
                         Fixed32.FromInt(7)))));
-
+        CreateArenaBoundaries();
         _manaSourceHandlerRegistration =
     _interactionSystem.RegisterHandler(
         _manaSource,
