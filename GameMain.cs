@@ -37,7 +37,7 @@ internal sealed class GameMain : EngineGame
 
     private InteractionSystem? _interactionSystem;
     private InteractionReactionApplierRegistry? _reactionAppliers;
-    private readonly MagicSpellResolver _magicSpellResolver = new();
+
     private EntityId _manaSource;
 
     private PlayerWorldInteractionSystem? _playerWorldInteractionSystem;
@@ -52,10 +52,10 @@ internal sealed class GameMain : EngineGame
     private EntityId _trainingTarget;
     private UiSystem? _ui;
     private MagicHud? _magicHud;
-
+    private readonly SpellFormExecutorRegistry _spellFormExecutors = new();
     private readonly MagicSpellBuilder _magicBuilder = new();
     private readonly SpellVisualSystem _spellVisualSystem = new();
-    private readonly MagicCompatibilityEvaluator _compatibilityEvaluator = new();
+    private readonly SpellCastingService _spellCastingService;
     private readonly MagicManaPool _manaPool = new();
     private readonly MagicManaCostCalculator
         _manaCostCalculator = new();
@@ -101,6 +101,12 @@ internal sealed class GameMain : EngineGame
         _hostContext = context;
         _camera = context.Camera;
         _input = input;
+
+        _spellCastingService = new SpellCastingService(
+            new MagicSpellResolver(),
+            new MagicCompatibilityEvaluator(),
+            _manaCostCalculator,
+            _manaPool);
     }
 
     protected override void OnInitialize()
@@ -170,7 +176,21 @@ internal sealed class GameMain : EngineGame
 
         var physicsQuery = new PhysicsQuery2D(Runtime.EcsWorld);
 
-        _spellProjectileSystem = new SpellProjectileSystem(physicsQuery);
+        var spellProjectileSystem = new SpellProjectileSystem(physicsQuery);
+        _spellProjectileSystem = spellProjectileSystem;
+
+        _spellFormExecutors.Register(
+            new SphereSpellFormExecutor(spellProjectileSystem));
+
+        _spellFormExecutors.Register(
+            new SpellVisualFormExecutor(
+                MagicWordId.Wall,
+                _spellVisualSystem));
+
+        _spellFormExecutors.Register(
+            new SpellVisualFormExecutor(
+                MagicWordId.Storm,
+                _spellVisualSystem));
 
         _interactionSystem = new InteractionSystem(Runtime.EcsWorld);
         _reactionAppliers = new InteractionReactionApplierRegistry();
@@ -679,45 +699,43 @@ internal sealed class GameMain : EngineGame
 
     private void TryCastSpell()
     {
-        if (!_magicBuilder.IsComplete)
-        {
-            _lastCompatibilityResult =
-                _compatibilityEvaluator.Evaluate(_magicBuilder);
+        var result = _spellCastingService.TryCast(_magicBuilder);
 
-            _lastCastMessage = "Spell is incomplete. No mana spent.";
-            return;
+        _lastCompatibilityResult = result.Compatibility;
+
+        switch (result.Status)
+        {
+            case SpellCastingStatus.Incomplete:
+                _lastCastMessage =
+                    "Spell is incomplete. No mana spent.";
+                return;
+
+            case SpellCastingStatus.InsufficientMana:
+                _lastCastMessage =
+                    $"Not enough mana. Required: {result.ManaCost}, " +
+                    $"available: {_manaPool.Current}.";
+                return;
+
+            case SpellCastingStatus.Incompatible:
+                _lastCastMessage =
+                    $"Spell failed. Lost {result.ManaCost} mana. " +
+                    result.Compatibility?.Reason;
+                return;
+
+            case SpellCastingStatus.ReadyToExecute:
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException();
         }
 
-        var resolvedSpell =
-    _magicSpellResolver.Resolve(_magicBuilder.Words);
-
-        var cost = _manaCostCalculator.Calculate(_magicBuilder);
-
-        if (_manaPool.Current < cost)
+        if (!result.CanExecute)
         {
-            _lastCastMessage =
-                $"Not enough mana. Required: {cost}, available: {_manaPool.Current}.";
-
-            return;
+            throw new InvalidOperationException(
+                "Spell casting service returned an invalid result.");
         }
 
-        _lastCompatibilityResult =
-            _compatibilityEvaluator.Evaluate(_magicBuilder);
-
-        if (!_manaPool.TrySpend(cost))
-        {
-            _lastCastMessage = "Not enough mana.";
-            return;
-        }
-
-        if (!_lastCompatibilityResult.IsCompatible)
-        {
-            _lastCastMessage =
-                $"Spell failed. Lost {cost} mana. " +
-                _lastCompatibilityResult.Reason;
-
-            return;
-        }
+        var spell = result.Spell!;
 
         var playerPosition =
             Runtime.EcsWorld.GetReadOnly<WorldTransform2D>(
@@ -730,23 +748,25 @@ internal sealed class GameMain : EngineGame
             playerPosition.Y.ToFloat())
             + direction * (PlayerRadius + 0.9f);
 
-        if (resolvedSpell.Form == MagicWordId.Sphere)
+        if (spell.Form == MagicWordId.Sphere)
         {
             _spellProjectileSystem!.Spawn(
                 _player,
-                resolvedSpell.PrimaryElement.Id,
+                spell.PrimaryElement.Id,
                 spawnPosition,
                 direction);
         }
         else
         {
             _spellVisualSystem.Show(
-                resolvedSpell,
+                spell,
                 spawnPosition,
                 direction);
         }
 
-        _lastCastMessage = $"Spell applied. Spent {cost} mana.";
+        _lastCastMessage =
+            $"Spell applied. Spent {result.ManaCost} mana.";
+
         _magicBuilder.Reset();
         RefreshMagicOptions();
     }
