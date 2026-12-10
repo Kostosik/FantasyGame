@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+﻿using Engine.Core.Math;
 using Engine.ECS.Entities;
 
 namespace GameProject.Magic;

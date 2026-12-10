@@ -748,21 +748,12 @@ internal sealed class GameMain : EngineGame
             playerPosition.Y.ToFloat())
             + direction * (PlayerRadius + 0.9f);
 
-        if (spell.Form == MagicWordId.Sphere)
-        {
-            _spellProjectileSystem!.Spawn(
+        _spellFormExecutors.Execute(
+            spell,
+            new SpellExecutionContext(
                 _player,
-                spell.PrimaryElement.Id,
                 spawnPosition,
-                direction);
-        }
-        else
-        {
-            _spellVisualSystem.Show(
-                spell,
-                spawnPosition,
-                direction);
-        }
+                direction));
 
         _lastCastMessage =
             $"Spell applied. Spent {result.ManaCost} mana.";
